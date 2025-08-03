@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AID Injury Model - Upload Image</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 16px; max-width: 600px; margin:auto; }
+    #status { font-weight: bold; margin-bottom: 8px; }
+    #prediction { margin-top: 10px; font-size: 1.4em; color: green; }
+    #all { margin-top: 8px; }
+    .label { margin: 2px 0; }
+    img { max-width: 100%; border: 1px solid #ccc; margin: 8px 0; }
+    button { padding: 8px 12px; margin-right: 8px; }
+    .small { font-size: 0.9em; color: #555; }
+  </style>
+</head>
+<body>
+  <h2>Injury Detection (AID)</h2>
+  <div id="status">Loading model...</div>
+
+  <div>
+    <div><strong>Select image:</strong></div>
+    <input type="file" id="file-input" accept="image/*" />
+    <div class="small">Upload a clear photo of the injury. Copy the result below in the exact format.</div>
+  </div>
+
+  <div>
+    <div>Input Image:</div>
+    <img id="input-img" src="" alt="Picked image will appear" />
+  </div>
+
+  <div id="prediction">Best: --</div>
+  <div id="all"></div>
+
+  <div style="margin-top:12px;">
+    <button id="copyBtn">Copy result</button>
+    <span class="small">Copied text is already sanitized: underscores instead of spaces, en-dash used.</span>
+  </div>
+
+  <script>
+    const MODEL_FOLDER = "./models/";
+    let model, maxPredictions;
+
+    async function init() {
+      try {
+        const modelURL = MODEL_FOLDER + "model.json";
+        const metadataURL = MODEL_FOLDER + "metadata.json";
+        model = await tmImage.load(modelURL, metadataURL);
+        maxPredictions = model.getTotalClasses();
+        document.getElementById("status").innerText = "Model loaded. Choose image to classify.";
+
+        const allEl = document.getElementById("all");
+        allEl.innerHTML = "";
+        for (let i = 0; i < maxPredictions; i++) {
+          const div = document.createElement("div");
+          div.className = "label";
+          allEl.appendChild(div);
+        }
+      } catch (e) {
+        document.getElementById("status").innerText = "Error loading model: " + e.message;
+        console.error(e);
+      }
+    }
+
+    function sanitizeClassName(name) {
+      return name.replace(/\s+/g, "_");
+    }
+
+    async function classifyImageFromElement(imgEl) {
+      if (!model) return;
+      document.getElementById("status").innerText = "Classifying image...";
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = imgEl.naturalWidth;
+      tempCanvas.height = imgEl.naturalHeight;
+      const ctx = tempCanvas.getContext("2d");
+      ctx.drawImage(imgEl, 0, 0, tempCanvas.width, tempCanvas.height);
+
+      const prediction = await model.predict(tempCanvas);
+      let best = prediction[0];
+      for (let p of prediction) {
+        if (p.probability > best.probability) best = p;
+      }
+
+      // enforce underscores and en-dash
+      const labelFormatted = sanitizeClassName(best.className);
+      const bestText = "Best: " + labelFormatted + " – " + (best.probability * 100).toFixed(1) + "%";
+      document.getElementById("prediction").innerText = bestText;
+
+      for (let i = 0; i < maxPredictions; i++) {
+        const classPrediction =
+          sanitizeClassName(prediction[i].className) + ": " + (prediction[i].probability * 100).toFixed(1) + "%";
+        document.getElementById("all").childNodes[i].innerText = classPrediction;
+      }
+
+      document.getElementById("status").innerText = "Done.";
+    }
+
+    document.getElementById("file-input").addEventListener("change", function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        const img = document.getElementById("input-img");
+        img.src = evt.target.result;
+        img.onload = function() {
+          classifyImageFromElement(img);
+        };
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", () => {
+      const text = document.getElementById("prediction").innerText;
+      if (!text || text.startsWith("Best: --")) {
+        alert("No prediction to copy.");
+        return;
+      }
+      navigator.clipboard.writeText(text).then(() => {
+        alert("Copied: " + text);
+      }).catch(() => {
+        alert("Copy failed. Manually select and copy: " + text);
+      });
+    });
+
+    init();
+  </script>
+</body>
+</html>
